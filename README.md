@@ -8,6 +8,10 @@ O **ObservAR** centraliza dados provenientes da base MonitorAr e fornece recurso
 
 - Autenticação de usuários.
 - Autenticação em duas etapas com reconhecimento facial.
+- Dois backends biométricos selecionáveis: `opencv` (leve, sem dependências de compilação) e `face_recognition` (preciso, baseado em dlib).
+- Modo de demonstração que permite pular a etapa de biometria.
+- Cadastro de novos usuários pela própria tela de login.
+- Fluxo de cadastro de biometria para usuários que ainda não possuem rosto registrado.
 - Controle de acesso baseado em níveis de usuário.
 - Dashboard para acompanhamento dos dados.
 - Consulta de medições de qualidade do ar.
@@ -56,7 +60,7 @@ O **ObservAR** centraliza dados provenientes da base MonitorAr e fornece recurso
 - Controle de sessão com Flask
 - Proteção CSRF
 - Controle de acesso por nível de usuário
-- Reconhecimento facial para segunda etapa de autenticação
+- Reconhecimento facial para segunda etapa de autenticação (OpenCV ou face_recognition/dlib)
 
 ### Testes
 
@@ -88,7 +92,7 @@ APS/
 
 ### Models
 
-Responsáveis pela representação das entidades e relacionamentos do banco de dados, incluindo:
+Cada entidade é definida em seu próprio arquivo dentro de `app/models/`, e a instância compartilhada do SQLAlchemy (`db`) é inicializada no `__init__.py` do pacote. São responsáveis pela representação das entidades e relacionamentos do banco de dados, incluindo:
 
 - Usuários
 - Perfis
@@ -198,6 +202,8 @@ Instale as dependências:
 pip install -r requirements.txt
 ```
 
+O `requirements.txt` instala o backend biométrico leve (`opencv`), que funciona sem dependências de compilação. O reconhecimento facial real (`face_recognition`) é **opcional** e instalado à parte, pois depende do dlib (veja a seção **Configuração biométrica**).
+
 ## Configuração
 
 O projeto possui um arquivo:
@@ -209,6 +215,67 @@ O projeto possui um arquivo:
 Utilize-o como referência para configurar as variáveis de ambiente necessárias para executar a aplicação.
 
 Informações sensíveis, como senhas, chaves e credenciais do banco de dados, não devem ser adicionadas ao repositório.
+
+### Variáveis de ambiente
+
+| Variável | Finalidade |
+| --- | --- |
+| `SECRET_KEY` | Chave usada na segurança das sessões. |
+| `DATABASE_URL` | String de conexão com o MySQL. |
+| `SESSION_MINUTES` | Duração da sessão autenticada, em minutos. |
+| `BIOMETRIC_BACKEND` | Backend biométrico: `opencv` ou `face_recognition`. |
+| `BIOMETRIC_TOLERANCE` | Tolerância da comparação facial. |
+| `DEMO_BIOMETRIC_MODE` | `1` pula a etapa de biometria no login; `0` mantém a verificação ativa. |
+| `IMPORT_CHUNK_SIZE` | Quantidade de registros processados por lote na importação. |
+| `IMPORT_MAX_FILE_MB` | Tamanho máximo, em MB, para arquivos de importação. |
+
+## Configuração biométrica
+
+O ObservAR suporta dois backends para a segunda etapa de autenticação, escolhidos pela variável `BIOMETRIC_BACKEND` no `.env`.
+
+### `opencv` (padrão)
+
+Backend leve que usa apenas OpenCV e NumPy, sem dependências de compilação. Funciona em qualquer máquina logo após `pip install -r requirements.txt`. É a opção recomendada para demonstração em múltiplos computadores.
+
+```text
+BIOMETRIC_BACKEND=opencv
+BIOMETRIC_TOLERANCE=0.35
+```
+
+A tolerância do backend `opencv` representa `1 - similaridade mínima`: valores menores são mais rígidos.
+
+### `face_recognition` (opcional, mais preciso)
+
+Reconhecimento facial baseado em dlib, com maior precisão. No Windows, o dlib normalmente exige compilação; para evitar isso, utilize o script que instala binários pré-compilados:
+
+```powershell
+.\scripts\instalar_face_recognition.ps1
+```
+
+O script localiza o ambiente virtual, instala `dlib-bin`, `face_recognition_models`, `Pillow`, `setuptools<81` e `face_recognition`, e valida a instalação. Em seguida, ative o backend no `.env`:
+
+```text
+BIOMETRIC_BACKEND=face_recognition
+BIOMETRIC_TOLERANCE=0.6
+```
+
+A tolerância do backend `face_recognition` é a distância euclidiana máxima aceita: valores menores são mais rígidos (0.6 é o padrão recomendado).
+
+Se o `face_recognition` não puder ser instalado em alguma máquina, basta manter `BIOMETRIC_BACKEND=opencv`; nenhuma alteração de código é necessária.
+
+### Modo de demonstração
+
+Com `DEMO_BIOMETRIC_MODE=1`, o login autentica diretamente após a senha, sem a etapa de câmera. Útil para demonstrações. Com `DEMO_BIOMETRIC_MODE=0`, a verificação facial é obrigatória.
+
+## Níveis de acesso
+
+| Nível | Perfil | Acesso |
+| --- | --- | --- |
+| 1 | Usuário geral | Consulta de dados e visualizações. |
+| 2 | Responsável técnico | Consulta, análises internas e importação de dados. |
+| 3 | Autoridade administrativa | Gerenciamento administrativo e operações restritas. |
+
+O cadastro realizado pela tela de login cria contas de nível 1. As permissões são sempre verificadas no backend.
 
 ## Executando a aplicação
 
@@ -228,6 +295,12 @@ Para executar todos os testes automatizados:
 python -m pytest -q
 ```
 
+Os testes de biometria assumem o fluxo completo de duas etapas. Por isso, execute a suíte com o modo de demonstração desligado:
+
+```powershell
+$env:DEMO_BIOMETRIC_MODE="0"; python -m pytest -q
+```
+
 Os testes verificam funcionalidades importantes da aplicação, incluindo:
 
 - Autenticação
@@ -245,8 +318,8 @@ O ObservAR implementa diferentes mecanismos de proteção, incluindo:
 - Armazenamento de senhas utilizando hash.
 - Sessões autenticadas.
 - Proteção contra requisições CSRF.
-- Controle de permissões.
-- Autenticação facial como segunda etapa.
+- Controle de permissões verificado no backend.
+- Autenticação facial como segunda etapa (configurável; pode ser desativada em modo de demonstração).
 - Registro de tentativas de autenticação.
 - Registro de acessos.
 - Validação dos arquivos enviados.
